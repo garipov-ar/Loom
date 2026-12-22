@@ -1,0 +1,42 @@
+name: GPUI sticker baseline
+on:
+  push:
+    branches: [ci/gpui-755]
+permissions:
+  contents: read
+concurrency:
+  group: gpui-755
+  cancel-in-progress: true
+jobs:
+  baseline:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check Xcode and Metal device
+        id: metal
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.2.app
+          xcodebuild -version
+          swift --version
+          swift -e 'import Metal; print("available=\(MTLCreateSystemDefaultDevice() != nil)")' | tee -a "$GITHUB_OUTPUT"
+      - name: Test mirror resource lifetime and image reuse
+        run: |
+          swift test --filter GPUIMirrorTests 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' "$RUNNER_TEMP/tests.log"
+      - name: Compile the Release benchmark
+        env:
+          LOOM_BENCH: '1'
+        run: swift build -c release --product LoomLayoutBench
+      - name: Measure 240 frames with Metal
+        if: steps.metal.outputs.available == 'true'
+        run: |
+          xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+          bash Devkit/gpui/build.sh
+          LOOM_GPUI_STATS=1 .build/release/LoomLayoutBench --backend gpui --scenario sticker-grid-fling --runs 1 --frames 240 --json "$RUNNER_TEMP/baseline.json"
+          cat "$RUNNER_TEMP/baseline.json"
+      - name: Report unavailable hardware
+        if: always() && steps.metal.outputs.available != 'true'
+        run: echo 'No confirmed Metal device. GPU benchmark was not run.' >> "$GITHUB_STEP_SUMMARY"
