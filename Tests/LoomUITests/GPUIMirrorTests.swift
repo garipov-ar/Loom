@@ -333,6 +333,23 @@ final class GPUIMirrorTests: XCTestCase {
         withExtendedLifetime(resources) { XCTAssertNil(source) }
     }
 
+    func testLoopingStickerUploadBaseline() throws {
+        let frames = try (0..<60).map { try image(152, 152, alpha: CGFloat($0 + 1) / 60) }
+        let layer = box(0, 0, 76, 76)
+        var uploads = [0, 0]
+        var bytes = 0
+        for tick in 0..<240 {
+            layer.contents = frames[tick / 2 % frames.count]
+            record()
+            XCTAssertEqual(sink.images.count, 1)
+            uploads[tick / 120] += sink.uploads.count
+            bytes += sink.uploads.reduce(0) { $0 + $1.bgra.count }
+        }
+        print("Sticker baseline: uploads per loop \(uploads), total bytes \(bytes)")
+        XCTAssertEqual(uploads, [60, 60])
+        XCTAssertEqual(bytes, 120 * 152 * 152 * 4)
+    }
+
     func testImagesUploadOnceAndReleaseAfterTwoFrames() throws {
         let layer = box(0, 0, 40, 40)
         layer.contents = try image(4, 4)
